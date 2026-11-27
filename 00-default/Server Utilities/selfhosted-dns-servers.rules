@@ -1,2 +1,5 @@
 # Adguard Home Server - https://adguard.com/es/adguard-home/overview.html
 { "name": "AdGuardHome", "type": "LowLatency_RT" }
+
+# Technitium - https://technitium.com
+{ "name": "technitium", "type": "LowLatency_RT" }
