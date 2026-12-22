@@ -4,7 +4,7 @@
 #                      runtime config, SIGHUP reload, CLI).
 
 CC      ?= gcc
-CFLAGS  ?= -Wall -Wextra -Wpedantic -std=c11 -O2
+CFLAGS  ?= -Wall -Wextra -Wpedantic -std=c11 -Os
 CPPFLAGS ?= -D_GNU_SOURCE
 LDFLAGS ?=
 LDLIBS  ?=
