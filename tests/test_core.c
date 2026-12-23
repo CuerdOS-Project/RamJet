@@ -183,9 +183,13 @@ static void test_proc_helpers(void) {
 
 static void test_cache(void) {
     ProcCache c;
+    Rule r1, r2;
     proc_cache_init(&c);
 
-    proc_cache_put(&c, 123, 999, 4);
+    proc_cache_put(&c, 123, 999, 4, &r1);
+    /* exec() keeps pid/starttime: the stored rule tells the images apart */
+    assert(proc_cache_get(&c, 123, 999)->rule == &r1);
+    assert(proc_cache_get(&c, 123, 999)->rule != &r2);
     assert(proc_cache_get(&c, 123, 999) != NULL);
     assert(proc_cache_get(&c, 123, 999)->num_threads == 4);
     /* PID reuse: same pid, different starttime -> miss */
@@ -193,7 +197,7 @@ static void test_cache(void) {
     assert(proc_cache_get(&c, 124, 999) == NULL);
 
     /* replacing an entry drops the stale one */
-    proc_cache_put(&c, 123, 1000, 6);
+    proc_cache_put(&c, 123, 1000, 6, &r2);
     assert(proc_cache_get(&c, 123, 999) == NULL);
     assert(proc_cache_get(&c, 123, 1000) != NULL);
     assert(proc_cache_get(&c, 123, 1000)->num_threads == 6);
@@ -202,6 +206,58 @@ static void test_cache(void) {
     assert(proc_cache_get(&c, 123, 1000) == NULL);
 
     proc_cache_free(&c);
+}
+
+static void write_file(const char *path, const char *text) {
+    FILE *fp = fopen(path, "w");
+    assert(fp != NULL);
+    assert(fputs(text, fp) >= 0);
+    assert(fclose(fp) == 0);
+}
+
+static void test_loading(void) {
+    char dir[] = "/tmp/ramjet-test-XXXXXX";
+    char types_path[64], rules_path[64], conf_path[64];
+    ProcTypeMap types;
+    RuleMap rules;
+    RamjetConfig cfg;
+    const Rule *r;
+    const ProcType *pt;
+    int out;
+
+    assert(mkdtemp(dir) != NULL);
+    snprintf(types_path, sizeof(types_path), "%s/a.types", dir);
+    snprintf(rules_path, sizeof(rules_path), "%s/a.rules", dir);
+    snprintf(conf_path, sizeof(conf_path), "%s/a.conf", dir);
+
+    /* types accept "io-class", as rules do */
+    write_file(types_path, "{ \"type\": \"T\", \"nice\": 5, \"io-class\": \"idle\" }\n");
+    /* an invalid field is ignored, the rest of the rule survives */
+    write_file(rules_path, "{ \"name\": \"x\", \"type\": \"T\", \"nice\": \"3\", \"ionice\": 2 }\n"
+                           "{ \"nice\": 1 }\n");
+    assert(build_types(&types, dir) == 0);
+    assert(build_rules(&rules, dir) == 0);
+    pt = proc_type_map_get(&types, "T");
+    assert(pt && pt->has_ioclass && pt->ioclass == IO_CLASS_IDLE);
+    assert(rule_map_count(&rules) == 1);
+    r = rule_map_get(&rules, "x");
+    assert(r && !r->has_nice && r->has_ionice && r->ionice == 2);
+    assert(rule_effective_nice(r, &types, &out) == 0 && out == 5);
+
+    write_file(conf_path, "check_freq = nan\napply_nice = FALSE\napply_ionice = maybe\n");
+    config_defaults(&cfg);
+    snprintf(cfg.conf_file, sizeof(cfg.conf_file), "%s", conf_path);
+    assert(config_load(&cfg) == 3);
+    assert(cfg.check_freq == 5.0 && cfg.apply_nice == 0 && cfg.apply_ionice == 1);
+
+    rule_map_free(&rules);
+    proc_type_map_free(&types);
+    unlink(types_path);
+    unlink(rules_path);
+    unlink(conf_path);
+    assert(rmdir(dir) == 0);
+
+    assert(config_load(&cfg) == -1); /* missing file */
 }
 
 int main(void) {
@@ -213,6 +269,7 @@ int main(void) {
     test_apply_self();
     test_proc_helpers();
     test_cache();
+    test_loading();
     puts("RamJet core tests: OK");
     return 0;
 }

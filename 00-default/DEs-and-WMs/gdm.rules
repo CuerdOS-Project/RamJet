@@ -1,7 +1,7 @@
 # display manager
-{ "name": "gdm3", "type": "BG_CPUIO" }
-{ "name": "gdm", "type": "BG_CPUIO" }
-{ "name": "gdm-wayland-session", "type": "BG_CPUIO" }
+{ "name": "gdm3", "type": "Launcher" }
+{ "name": "gdm", "type": "Launcher" }
+{ "name": "gdm-wayland-session", "type": "Launcher" }
 { "name": "gdm-session-worker", "type": "Launcher" }
 
 # gnome shell

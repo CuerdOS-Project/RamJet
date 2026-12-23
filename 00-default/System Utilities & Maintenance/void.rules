@@ -8,7 +8,7 @@
 { "name": "svlogd", "type": "BG_CPUIO" }
 
 # agetty
-{ "name": "agetty", "type": "BG_CPUIO" }
+{ "name": "agetty", "type": "Launcher" }
 
 # runsvdir
 { "name": "runsvdir", "type": "BG_CPUIO" }

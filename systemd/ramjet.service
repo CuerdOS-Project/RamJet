@@ -16,9 +16,12 @@ OOMScoreAdjust=-999
 
 # Security hardening
 NoNewPrivileges=true
-# CAP_SYS_NICE: renice, CAP_SYS_RESOURCE: oom_score_adj, CAP_SYS_ADMIN:
-# realtime ioprio class (only needed if 'realtime' rules are used).
-CapabilityBoundingSet=CAP_SYS_NICE CAP_SYS_RESOURCE CAP_SYS_ADMIN
+# CAP_SYS_PTRACE:   read /proc/<pid>/exe of other processes (needed to match)
+# CAP_SYS_NICE:     nice and I/O priority of other users' processes
+# CAP_DAC_OVERRIDE: open other users' /proc/<pid>/oom_score_adj for writing
+# CAP_SYS_RESOURCE: lower oom_score_adj
+# CAP_SYS_ADMIN:    realtime I/O class
+CapabilityBoundingSet=CAP_SYS_PTRACE CAP_SYS_NICE CAP_DAC_OVERRIDE CAP_SYS_RESOURCE CAP_SYS_ADMIN
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true

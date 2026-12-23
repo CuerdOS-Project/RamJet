@@ -9,6 +9,7 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -145,6 +146,35 @@ int json_get_int(const char *json, const char *key, long *out) {
     if (*end != ',' && *end != '}' && *end != '\0') return -1;
     *out = v;
     return 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Optional fields shared by rules and types                           */
+/* ------------------------------------------------------------------ */
+
+void json_read_int_field(const char *json, const char *key, long min, long max,
+                         int *out, int *has, const char *kind, const char *name) {
+    long value = 0;
+    int found = json_get_int(json, key, &value);
+    if (found == 0) return;
+    if (found < 0 || value < min || value > max) {
+        rj_log(RJ_LOG_WARN, "invalid %s in %s '%s' (expected %ld..%ld): field ignored",
+               key, kind, name, min, max);
+        return;
+    }
+    *out = (int)value;
+    *has = 1;
+}
+
+void json_read_ioclass_field(const char *json, IoClass *out, int *has,
+                             const char *kind, const char *name) {
+    char buf[32];
+    int found = json_get_string(json, "io-class", buf, sizeof(buf));
+    if (found == 0) found = json_get_string(json, "ioclass", buf, sizeof(buf));
+    if (found == 0) return;
+    if (found == 1 && io_class_from_string(buf, out) == 0) *has = 1;
+    else rj_log(RJ_LOG_WARN, "unknown ioclass '%s' in %s '%s': field ignored",
+                found == 1 ? buf : "?", kind, name);
 }
 
 /* ------------------------------------------------------------------ */

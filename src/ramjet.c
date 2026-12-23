@@ -102,7 +102,7 @@ int ramjet_proc_stat(pid_t pid, unsigned long long *starttime, int *num_threads)
             break;
         }
     }
-    if (st == 0) return -1;
+    /* 0 is valid: tasks created in the first tick after boot. */
     *starttime = st;
     *num_threads = nth;
     return 0;
@@ -158,7 +158,7 @@ ProcCacheEntry *proc_cache_get(const ProcCache *c, pid_t pid,
 }
 
 void proc_cache_put(ProcCache *c, pid_t pid, unsigned long long starttime,
-                    int num_threads) {
+                    int num_threads, const Rule *rule) {
     if (!c) return;
     unsigned b = cache_bucket(pid);
     ProcCacheEntry **pp = &c->buckets[b];
@@ -179,6 +179,7 @@ void proc_cache_put(ProcCache *c, pid_t pid, unsigned long long starttime,
     e->pid = pid;
     e->starttime = starttime;
     e->num_threads = num_threads;
+    e->rule = rule;
     e->next = c->buckets[b];
     c->buckets[b] = e;
 }
@@ -223,25 +224,25 @@ static int apply_leader(pid_t pid, const char *exe_name, void *user_data) {
 
     if (!r) return 0;
 
-    if (ctx->cache) {
-        if (ramjet_proc_stat(pid, &starttime, &nthreads) == 0) {
-            ProcCacheEntry *ce;
-            have_stat = 1;
-            ce = proc_cache_get(ctx->cache, pid, starttime);
-            if (ce && nthreads <= ce->num_threads) {
-                /* Same process, no new threads: priorities are already set.
-                 * (TIDs are monotonic, so a growing count means new threads.) */
-                rj_log(RJ_LOG_DEBUG, "pid %d ('%s') unchanged, skipping", (int)pid, exe_name);
-                return 0;
-            }
+    if (ctx->cache && ramjet_proc_stat(pid, &starttime, &nthreads) == 0) {
+        ProcCacheEntry *ce = proc_cache_get(ctx->cache, pid, starttime);
+        have_stat = 1;
+        /* exec() keeps pid and starttime, so the rule must match too. New
+         * threads inherit from their creator: only growth needs a re-apply. */
+        if (ce && ce->rule == r && nthreads <= ce->num_threads) {
+            ce->num_threads = nthreads;
+            rj_log(RJ_LOG_DEBUG, "pid %d ('%s') unchanged, skipping", (int)pid, exe_name);
+            return 0;
         }
     }
 
     if (rule_apply(r, ctx->types, ctx->cfg, pid, 1) < 0) ctx->errors++;
-    apply_to_threads(pid, r, ctx);
+    /* A single-threaded process has nothing else under task/. */
+    if (!have_stat || nthreads > 1)
+        apply_to_threads(pid, r, ctx);
 
-    if (ctx->cache && have_stat)
-        proc_cache_put(ctx->cache, pid, starttime, nthreads);
+    if (have_stat)
+        proc_cache_put(ctx->cache, pid, starttime, nthreads, r);
     return 0;
 }
 
@@ -284,7 +285,7 @@ int apply_all_rules(const RuleMap *rules, const ProcTypeMap *types,
     if (cfg->cache_ttl > 0 && !cfg->dry_run && cache) {
         time_t now = monotonic_secs();
         if (cache->built_at == 0 ||
-            (time_t)(now - cache->built_at) >= (time_t)cfg->cache_ttl) {
+            (double)(now - cache->built_at) >= cfg->cache_ttl) {
             /* Periodic rebuild: drops dead PIDs and re-applies everything,
              * correcting any external priority drift within cache_ttl. */
             proc_cache_clear(cache);

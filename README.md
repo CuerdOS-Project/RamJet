@@ -4,29 +4,18 @@ RamJet is a small C daemon inspired by Rice/Ananicy. It scans `/proc` and applie
 Ananicy-style `.rules` and `.types` definitions to process/thread priorities,
 I/O priorities and OOM scores.
 
-## What's new in 1.3 (optimization pass)
+## What's new in 1.4 (Small, quick and lighter than before)
 
-- **PID cache**: priorities are re-applied only when a process is new, gained
-  threads or the cache TTL expired (default 60 s), removing the bulk of
-  `setpriority`/`ioprio_set`/`oom_score_adj` syscalls from every scan.
 - **Bug fixes**:
-  - rules with `nice: -1` are applied (`-1` was used as an internal sentinel);
-  - rules with only `ionice` now default to the `best-effort` class, like Ananicy;
-  - executables replaced on disk (` (deleted)` suffix) still match their rules;
-  - dead processes (`ESRCH`) no longer count as errors (no more warn spam);
-  - repeated failures (e.g. `EPERM` without `CAP_SYS_NICE`) are logged once, not
-    on every cycle;
-  - `oom_score_adj` uses raw `write(2)` and no longer leaks a `FILE*`.
-- **Deterministic loading**: config files are parsed in sorted path order, so
-  `00-...` files are reliably overridden by later files. Redefined rules/types
-  and rules referencing undefined types are reported.
-- **Runtime configuration**: `/etc/ananicy.conf` is now actually read
-  (`check_freq`, `type_load`, `rule_load`, `apply_nice`, `apply_ionice`,
-  `apply_oom_score_adj`, `log_applied_rule`, `loglevel`).
-- **SIGHUP** reloads rules and types without restarting the daemon.
-- **CLI**: `-c DIR`, `-f FILE`, `-t SECONDS`, `-T SECONDS`, `-l LEVEL`, `-n`
-  (dry run), `-d` (debug), `-V`, `-h`.
-- Dead code removed: `src/cJSON.c`/`src/cJSON.h` were never compiled.
+  - `-f` was ignored: the config file was read before the options were parsed. CLI overrides are now stored and applied on top of the file.
+  - SIGHUP now re-reads `ananicy.conf`, as the README and the log message say.
+  - Signals are collected with `sigtimedwait()`, so one arriving during a scan is no longer delayed by a full `check_freq` interval.
+  - Reject NaN and empty values for `-t`/`-T` (`-t nan` made the daemon exit 0).
+- **Improvements**:
+  - Invalid booleans in `ananicy.conf` now warn instead of being silently ignored, and are accepted case-insensitively.
+  - The per-scan error total is logged at debug level only; each failure is already warned once.
+  - stderr is line-buffered, so log lines stay whole when piped to journald or vlogger.
+
 
 ## Build
 
@@ -44,7 +33,8 @@ sudo make install            # /usr/local/bin/ramjet + /etc/ananicy.d + /etc/ana
 sudo make install-bin        # binary only
 ```
 
-`make install` never overwrites existing rules or types. To install under
+`make install` never overwrites existing rules or types. When upgrading, copy
+changed `.rules`/`.types` files by hand if you want the new definitions. To install under
 another prefix (e.g. `/usr`), use `make install PREFIX=/usr` and adjust the
 service files accordingly.
 
@@ -61,8 +51,9 @@ ramjet [OPTIONS]
   -d          shortcut for -l debug
 ```
 
-Signals: `SIGINT`/`SIGTERM` stop the daemon, `SIGHUP` reloads the
-configuration and flushes the PID cache.
+Signals: `SIGINT`/`SIGTERM` stop the daemon, `SIGHUP` reloads `ananicy.conf`,
+rules and types (command line options still take precedence) and flushes the
+PID cache.
 
 Tip: `ramjet -n -d -c /etc/ananicy.d` shows exactly which rules would be
 applied to which processes, which is handy to validate new rules.
@@ -100,7 +91,8 @@ are ignored with a warning instead of dropping the whole rule.
 ## How the cache works
 
 Each scan, a matched process is skipped when its `pid` + `starttime` are
-already cached, it has not gained threads, and the cache has not expired.
+already cached, it still matches the same rule (`exec()` keeps both values), it
+has not gained threads, and the cache has not expired.
 Every `cache_ttl` seconds (default 60, `-T 0` disables) the cache is rebuilt:
 dead PIDs are dropped and every priority is re-applied, so external changes
 (e.g. a manual `renice`) are corrected within the TTL.
@@ -115,7 +107,18 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now ramjet.service
 ```
 
+The unit restricts capabilities to the ones ramjet needs. Do not remove
+`CAP_SYS_PTRACE` (required to read `/proc/<pid>/exe` of other processes) or
+`CAP_DAC_OVERRIDE` (required to write `oom_score_adj` of other users): without
+them ramjet silently matches nothing or cannot adjust OOM scores.
+
 For runit, place the `runit/` directory under the appropriate service directory.
+
+## Priority inheritance
+
+Children inherit nice, I/O priority and `oom_score_adj`. Rules for display,
+login and session managers, `sshd` or `getty` should use the neutral
+`Launcher` type; otherwise the whole session inherits their priorities.
 
 ## License
 

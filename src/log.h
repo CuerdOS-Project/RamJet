@@ -16,6 +16,7 @@ enum {
 
 void rj_set_loglevel(int level);
 int  rj_loglevel(void);
-void rj_log(int level, const char *fmt, ...);
+void rj_log(int level, const char *fmt, ...)
+    __attribute__((format(printf, 2, 3)));
 
 #endif

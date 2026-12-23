@@ -158,9 +158,10 @@ static int should_warn_once(const char *rule_name, const char *what, int err) {
 }
 
 static void apply_warn(const char *rule_name, const char *what, pid_t pid) {
-    if (!should_warn_once(rule_name, what, errno)) return;
+    int err = errno; /* should_warn_once() may clobber errno */
+    if (!should_warn_once(rule_name, what, err)) return;
     rj_log(RJ_LOG_WARN, "%s for rule '%s' (pid %d) failed: %s [further occurrences suppressed]",
-           what, rule_name, (int)pid, strerror(errno));
+           what, rule_name, (int)pid, strerror(err));
 }
 
 /* ------------------------------------------------------------------ */
@@ -177,7 +178,8 @@ static int apply_nice(int nice_val, pid_t pid, const char *rule_name) {
 
 static int apply_oom_score_adj(int value, pid_t pid, const char *rule_name) {
     char path[64], text[32];
-    int fd, len, rc = 0;
+    int fd, len, err;
+    ssize_t n;
 
     snprintf(path, sizeof(path), "/proc/%d/oom_score_adj", pid);
     len = snprintf(text, sizeof(text), "%d", value);
@@ -187,12 +189,14 @@ static int apply_oom_score_adj(int value, pid_t pid, const char *rule_name) {
         apply_warn(rule_name, "open oom_score_adj", pid);
         return -1;
     }
-    if (write(fd, text, (size_t)len) != (ssize_t)len) {
-        apply_warn(rule_name, "write oom_score_adj", pid);
-        rc = -1;
-    }
+    n = write(fd, text, (size_t)len);
+    err = n < 0 ? errno : EIO;
     close(fd);
-    return rc;
+    if (n == (ssize_t)len) return 0;
+    if (err == ESRCH) return 1;
+    errno = err;
+    apply_warn(rule_name, "write oom_score_adj", pid);
+    return -1;
 }
 
 static int apply_ionice(IoClass ioclass, int ionice_val, pid_t pid,
@@ -294,53 +298,26 @@ typedef struct { RuleMap *map; } BuildRulesCtx;
 static int parse_rule_line(const char *json_line, void *user_data) {
     BuildRulesCtx *ctx = user_data;
     Rule r;
-    char buf[32];
-    long value;
-    int found;
 
     memset(&r, 0, sizeof(r));
 
-    found = json_get_string(json_line, "name", r.name, sizeof(r.name));
-    if (found != 1 || !r.name[0]) return 0;
+    if (json_get_string(json_line, "name", r.name, sizeof(r.name)) != 1 || !r.name[0]) {
+        rj_log(RJ_LOG_WARN, "rule line without a valid \"name\" ignored: %.120s", json_line);
+        return 0;
+    }
     if (json_get_string(json_line, "type", r.proc_type_name,
-                        sizeof(r.proc_type_name)) < 0) return 0;
-
-    if (json_get_int(json_line, "nice", &value) == 1) {
-        if (value < -20 || value > 19) {
-            rj_log(RJ_LOG_WARN, "invalid nice %ld for rule '%s': field ignored",
-                   value, r.name);
-        } else {
-            r.nice = (int)value;
-            r.has_nice = 1;
-        }
+                        sizeof(r.proc_type_name)) < 0) {
+        rj_log(RJ_LOG_WARN, "invalid type in rule '%s': rule ignored", r.name);
+        return 0;
     }
 
-    found = json_get_string(json_line, "io-class", buf, sizeof(buf));
-    if (found == 0) found = json_get_string(json_line, "ioclass", buf, sizeof(buf));
-    if (found == 1) {
-        if (io_class_from_string(buf, &r.ioclass) == 0) r.has_ioclass = 1;
-        else rj_log(RJ_LOG_WARN, "unknown ioclass '%s' in rule '%s'", buf, r.name);
-    }
-
-    if (json_get_int(json_line, "ionice", &value) == 1) {
-        if (value < 0 || value > 7) {
-            rj_log(RJ_LOG_WARN, "invalid ionice %ld for rule '%s': field ignored",
-                   value, r.name);
-        } else {
-            r.ionice = (int)value;
-            r.has_ionice = 1;
-        }
-    }
-
-    if (json_get_int(json_line, "oom_score_adj", &value) == 1) {
-        if (value < -1000 || value > 1000) {
-            rj_log(RJ_LOG_WARN, "invalid oom_score_adj %ld for rule '%s': field ignored",
-                   value, r.name);
-        } else {
-            r.oom_score_adj = (int)value;
-            r.has_oom_score_adj = 1;
-        }
-    }
+    json_read_int_field(json_line, "nice", -20, 19, &r.nice, &r.has_nice,
+                        "rule", r.name);
+    json_read_ioclass_field(json_line, &r.ioclass, &r.has_ioclass, "rule", r.name);
+    json_read_int_field(json_line, "ionice", 0, 7, &r.ionice, &r.has_ionice,
+                        "rule", r.name);
+    json_read_int_field(json_line, "oom_score_adj", -1000, 1000, &r.oom_score_adj,
+                        &r.has_oom_score_adj, "rule", r.name);
 
     rule_map_insert(ctx->map, &r);
     return 0;

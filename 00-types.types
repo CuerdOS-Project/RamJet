@@ -24,9 +24,9 @@
 # Type: Background CPU but demands more I/O, One example: File Synchronization
 { "type": "BG_CPU", "nice": 14, "ioclass": "best-effort", "sched": "idle" }
 
-# Type: Background Launcher
-# Runs quietly but may spawn foreground or latency-sensitive workloads
-{ "type": "Launcher", "nice": 16, "ioclass": "idle", "sched": "normal" }
+# Type: Session launcher (display/login/session managers, sshd, getty)
+# Everything they start inherits their nice and I/O priority, so keep them neutral.
+{ "type": "Launcher", "nice": 0, "ioclass": "best-effort", "sched": "normal" }
 
 # Type: Heavy CPU Load
 # It must work fast enough but must not create so much noise

@@ -70,8 +70,6 @@ typedef struct { ProcTypeMap *map; } BuildTypesCtx;
 static int parse_type_line(const char *json_line, void *user_data) {
     BuildTypesCtx *ctx = user_data;
     ProcType pt;
-    char buf[32];
-    long value;
     int found;
 
     memset(&pt, 0, sizeof(pt));
@@ -84,47 +82,16 @@ static int parse_type_line(const char *json_line, void *user_data) {
         return 0;
     }
 
-    if (json_get_int(json_line, "nice", &value) == 1) {
-        if (value < -20 || value > 19) {
-            rj_log(RJ_LOG_WARN, "invalid nice %ld for type '%s': field ignored",
-                   value, pt.name);
-        } else {
-            pt.nice = (int)value;
-            pt.has_nice = 1;
-        }
-    }
-
-    found = json_get_string(json_line, "ioclass", buf, sizeof(buf));
-    if (found == 1) {
-        if (io_class_from_string(buf, &pt.ioclass) == 0) {
-            pt.has_ioclass = 1;
-        } else {
-            rj_log(RJ_LOG_WARN, "unknown ioclass '%s' in type '%s'", buf, pt.name);
-        }
-    }
-
-    if (json_get_int(json_line, "ionice", &value) == 1) {
-        if (value < 0 || value > 7) {
-            rj_log(RJ_LOG_WARN, "invalid ionice %ld for type '%s': field ignored",
-                   value, pt.name);
-        } else {
-            pt.ionice = (int)value;
-            pt.has_ionice = 1;
-        }
-    }
-
-    found = json_get_int(json_line, "oom_score_adj", &value) == 1;
-    if (!found)
-        found = json_get_int(json_line, "oom_scote_adj", &value) == 1; /* legacy typo key */
-    if (found) {
-        if (value < -1000 || value > 1000) {
-            rj_log(RJ_LOG_WARN, "invalid oom_score_adj %ld for type '%s': field ignored",
-                   value, pt.name);
-        } else {
-            pt.oom_score_adj = (int)value;
-            pt.has_oom_score_adj = 1;
-        }
-    }
+    json_read_int_field(json_line, "nice", -20, 19, &pt.nice, &pt.has_nice,
+                        "type", pt.name);
+    json_read_ioclass_field(json_line, &pt.ioclass, &pt.has_ioclass, "type", pt.name);
+    json_read_int_field(json_line, "ionice", 0, 7, &pt.ionice, &pt.has_ionice,
+                        "type", pt.name);
+    json_read_int_field(json_line, "oom_score_adj", -1000, 1000, &pt.oom_score_adj,
+                        &pt.has_oom_score_adj, "type", pt.name);
+    if (!pt.has_oom_score_adj) /* legacy typo key */
+        json_read_int_field(json_line, "oom_scote_adj", -1000, 1000, &pt.oom_score_adj,
+                            &pt.has_oom_score_adj, "type", pt.name);
 
     proc_type_map_insert(ctx->map, &pt);
     return 0;

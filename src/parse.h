@@ -5,6 +5,7 @@
 #ifndef RAMJET_PARSE_H
 #define RAMJET_PARSE_H
 
+#include "class.h"
 #include <stddef.h>
 #include <stdio.h>
 
@@ -24,6 +25,13 @@ int parse_kv_line(const char *line, char *key, size_t key_size,
 /* Minimal JSON accessors for the flat Ananicy objects used by RamJet. */
 int json_get_string(const char *json, const char *key, char *out, size_t out_size);
 int json_get_int(const char *json, const char *key, long *out);
+
+/* Optional rule/type fields. They set *out and *has only for valid values and
+ * warn about invalid ones; kind/name identify the entry in the warning. */
+void json_read_int_field(const char *json, const char *key, long min, long max,
+                         int *out, int *has, const char *kind, const char *name);
+void json_read_ioclass_field(const char *json, IoClass *out, int *has,
+                             const char *kind, const char *name);
 
 /* djb2 hash shared by the rule/type maps and the warn-once table. */
 unsigned long ramjet_hash(const char *s);

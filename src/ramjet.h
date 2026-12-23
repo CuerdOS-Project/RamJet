@@ -20,7 +20,7 @@
 #endif
 
 #ifndef RAMJET_VERSION
-#define RAMJET_VERSION "1.3.0"
+#define RAMJET_VERSION "1.4.0"
 #endif
 
 /* Runtime configuration. Built from defaults + ananicy.conf + CLI flags. */
@@ -40,18 +40,21 @@ typedef struct RamjetConfig {
 } RamjetConfig;
 
 void config_defaults(RamjetConfig *cfg);
-int  config_load(RamjetConfig *cfg);  /* defaults + ananicy.conf, CLI on top */
+/* Reads cfg->conf_file over cfg. Returns the number of keys, -1 (errno set)
+ * if the file cannot be opened. */
+int  config_load(RamjetConfig *cfg);
 
 /*
  * PID cache: remembers which processes already carry the right priorities so
- * unchanged ones are skipped. Keyed by (pid, starttime); num_threads detects
- * newly spawned threads. Cleared every cache_ttl seconds (also removes dead
- * PIDs and corrects external priority drift).
+ * unchanged ones are skipped. Keyed by (pid, starttime); the applied rule
+ * detects exec() and num_threads detects newly spawned threads. Cleared every
+ * cache_ttl seconds (also removes dead PIDs and corrects external drift).
  */
 typedef struct ProcCacheEntry {
     pid_t pid;
     unsigned long long starttime;     /* /proc/pid/stat field 22 */
     int num_threads;                  /* /proc/pid/stat field 20 */
+    const Rule *rule;                 /* only compared, never dereferenced */
     struct ProcCacheEntry *next;
 } ProcCacheEntry;
 
@@ -68,7 +71,7 @@ void proc_cache_reset(ProcCache *c);  /* drop entries, zero built_at  */
 ProcCacheEntry *proc_cache_get(const ProcCache *c, pid_t pid,
                                unsigned long long starttime);
 void proc_cache_put(ProcCache *c, pid_t pid, unsigned long long starttime,
-                    int num_threads);
+                    int num_threads, const Rule *rule);
 
 /* /proc helpers (exposed for testing). */
 int ramjet_proc_exe(pid_t pid, char *buf, size_t bufsz);
