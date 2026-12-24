@@ -41,14 +41,26 @@ service files accordingly.
 ## Usage
 
 ```
-ramjet [OPTIONS]
+❯ ramjet -h
+
+ramjet 1.4.0 - process priority daemon (CuerdOS)
+
+Usage: ramjet [OPTIONS]
+
+Options:
   -c DIR      rules/types directory (default: /etc/ananicy.d)
   -f FILE     key=value config file (default: /etc/ananicy.conf)
-  -t SECONDS  scan interval (default: 5)
+  -t SECONDS  scan interval (default: 5, range 0.01..86400)
   -T SECONDS  cache TTL, 0 disables the cache (default: 60)
-  -l LEVEL    log level: debug, info, warn, error
+  -l LEVEL    log level: debug, info, warn, error (default: info)
   -n          dry run: log what would be applied, change nothing
   -d          shortcut for -l debug
+  -V          print version and exit
+  -h          show this help and exit
+
+Signals:
+  SIGINT/SIGTERM  stop
+  SIGHUP          reload ananicy.conf, rules and types
 ```
 
 Signals: `SIGINT`/`SIGTERM` stop the daemon, `SIGHUP` reloads `ananicy.conf`,
